@@ -86,6 +86,7 @@ Save hours of manual YAML configuration with our verified Home Assistant bluepri
 | **Smart Heating Cutoff** | Automatically drops thermostat / turns off heating when window or door stays open > 30s. Restores comfort temperature on close. | [`smart_heating_window_cutoff.yaml`](file:///homeassistant/blueprints/smart_heating_window_cutoff.yaml) |
 | **Door Left Ajar Reminder** | Sends critical push notifications or voice alerts if refrigerator or front door is left ajar > 45s. | [`door_ajar_reminder.yaml`](file:///homeassistant/blueprints/door_ajar_reminder.yaml) |
 | **Proactive Battery Monitor** | Proactively notifies before cell depletion when battery drops below 20% or 2.4V. | [`dw2_battery_monitor.yaml`](file:///homeassistant/blueprints/dw2_battery_monitor.yaml) |
+| **Away-Mode Intrusion Alert** | Forces critical Android alarm (`alarm_stream_max`, bypasses Silent/DND) when door opens while nobody is home (`zone.home < 1` or Google Home Away). Includes repeating alerts and acknowledge button. | [`dw2_intrusion_alert.yaml`](file:///homeassistant/blueprints/dw2_intrusion_alert.yaml) · [`INTRUSION_ALARM_SETUP.md`](file:///homeassistant/INTRUSION_ALARM_SETUP.md) |
 
 To use: copy any blueprint into your Home Assistant `/config/blueprints/automation/` folder or import directly in the UI.
 

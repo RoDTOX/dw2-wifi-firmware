@@ -1,0 +1,220 @@
+blueprint:
+  name: "Sonoff DW2 — Away-Mode Intrusion Alert (Android Critical)"
+  description: >
+    Triggers a real, forced Android alarm when a Sonoff DW2 door sensor opens while
+    nobody is home according to Home Assistant (zone.home < 1) OR Google Home Away toggle.
+    Sends both a persistent visual notification on the `alarm_stream` channel (with
+    "Opreste Alarma" action and clickAction to the dashboard) and an optional
+    max-volume spoken TTS alarm (`media_stream: alarm_stream_max`, which forces alarm
+    volume to 100% even on Silent/Vibrate/DND and then restores it).
+    Stops immediately when you tap "Opreste Alarma" OR turn off the Away helper.
+  domain: automation
+  input:
+    door_sensor:
+      name: Door Sensor
+      description: The Sonoff DW2 BTHome binary_sensor (device_class door).
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: door
+    home_zone:
+      name: Home Zone
+      description: Zone entity tracking how many people are home via HA Companion.
+      default: zone.home
+      selector:
+        entity:
+          domain: zone
+    google_home_away_switch:
+      name: Google Home Away Helper (Optional)
+      description: >
+        Optional input_boolean toggled ON when away (Google Home Away or manual button)
+        and OFF when home. Turning it OFF also immediately stops an active alarm loop.
+      default: ""
+      selector:
+        entity:
+          domain: input_boolean
+    notify_service:
+      name: Android Notify Service
+      description: >
+        Target notification service, e.g. notify.mobile_app_<phone_name> or notify.notify.
+        Service calls are required so Android receives ttl, priority, channel, TTS, and actions.
+      default: notify.notify
+      selector:
+        text:
+    alarm_channel:
+      name: Android Notification Channel
+      description: >
+        Use alarm_stream (real HA Companion alarm audio stream for notification ringtone).
+        Note: alarm_stream_max is only valid for TTS media_stream, not notification channel.
+      default: alarm_stream
+      selector:
+        select:
+          options:
+            - alarm_stream
+    enable_tts_alarm:
+      name: Force Max-Volume Spoken Alarm (TTS)
+      description: >
+        Sends an accompanying Android TTS command with media_stream: alarm_stream_max
+        to temporarily force alarm volume to 100% even on Silent/Vibrate/DND.
+      default: true
+      selector:
+        boolean:
+    tts_message:
+      name: Spoken Alarm Text (TTS)
+      description: Text spoken loudly on the phone on each repeat cycle.
+      default: "Alert! Intrusion alarm! The front door has been opened while nobody is home!"
+      selector:
+        text:
+    click_action:
+      name: Notification Tap Path
+      description: Dashboard path opened when tapping the notification (e.g. /smart-home/0).
+      default: /smart-home/0
+      selector:
+        text:
+    entry_delay:
+      name: Entry Delay (seconds)
+      description: >
+        Optional grace period before sounding the alarm (useful if GPS presence lags
+        when returning home). Set to 0 for instant intrusion alert.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: seconds
+    repeat_count:
+      name: Repeat Count
+      description: Maximum number of forced alerts sent if not acknowledged.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 20
+          mode: box
+    repeat_interval:
+      name: Repeat Interval (seconds)
+      description: Seconds to wait between repeated alarm alerts.
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 120
+          unit_of_measurement: seconds
+
+mode: single
+max_exceeded: silent
+
+variables:
+  door_sensor_id: !input door_sensor
+  home_zone_id: !input home_zone
+  away_switch_id: !input google_home_away_switch
+  notify_service_name: !input notify_service
+  alarm_channel_name: !input alarm_channel
+  enable_tts_flag: !input enable_tts_alarm
+  tts_text_msg: !input tts_message
+  click_action_url: !input click_action
+  entry_delay_sec: !input entry_delay
+  repeat_count_num: !input repeat_count
+  repeat_interval_sec: !input repeat_interval
+  sensor_name: "{{ state_attr(door_sensor_id, 'friendly_name') | default(door_sensor_id) }}"
+
+trigger:
+  - platform: state
+    entity_id: !input door_sensor
+    to: "on"
+    not_from:
+      - "unavailable"
+      - "unknown"
+
+condition:
+  - condition: or
+    conditions:
+      - condition: numeric_state
+        entity_id: !input home_zone
+        below: 1
+      - condition: template
+        value_template: "{{ away_switch_id | length > 0 and is_state(away_switch_id, 'on') }}"
+
+action:
+  - if:
+      - condition: template
+        value_template: "{{ entry_delay_sec | int > 0 }}"
+    then:
+      - delay:
+          seconds: "{{ entry_delay_sec | int }}"
+      - condition: template
+        value_template: >-
+          {{ (states(home_zone_id) | int(1)) < 1
+             or (away_switch_id | length > 0 and is_state(away_switch_id, 'on')) }}
+  - repeat:
+      count: !input repeat_count
+      sequence:
+        - service: "{{ notify_service_name }}"
+          data:
+            title: "🚨 ALERTA INTRUZIE APARTAMENT!"
+            message: >-
+              {{ sensor_name }} s-a deschis la {{ now().strftime('%H:%M:%S') }}
+              cand nu este nimeni acasa! (Alerta {{ repeat.index }}/{{ repeat_count_num }})
+            data:
+              ttl: 0
+              priority: high
+              channel: "{{ alarm_channel_name }}"
+              importance: max
+              vibrationPattern: "100, 1000, 100, 1000, 100, 1000, 100"
+              ledColor: "red"
+              color: "#FF0000"
+              persistent: true
+              sticky: true
+              tag: "dw2_intrusion_alert"
+              group: "security-intrusion"
+              clickAction: "{{ click_action_url }}"
+              actions:
+                - action: "DW2_ACK_INTRUSION"
+                  title: "Opreste Alarma"
+        - if:
+            - condition: template
+              value_template: "{{ enable_tts_flag | bool(true) }}"
+          then:
+            - service: "{{ notify_service_name }}"
+              data:
+                message: "TTS"
+                data:
+                  ttl: 0
+                  priority: high
+                  media_stream: "alarm_stream_max"
+                  tts_text: "{{ tts_text_msg }}"
+        - choose:
+            - conditions:
+                - condition: template
+                  value_template: "{{ away_switch_id | length > 0 }}"
+              sequence:
+                - wait_for_trigger:
+                    - platform: event
+                      event_type: mobile_app_notification_action
+                      event_data:
+                        action: "DW2_ACK_INTRUSION"
+                    - platform: state
+                      entity_id: !input google_home_away_switch
+                      to: "off"
+                  timeout:
+                    seconds: "{{ repeat_interval_sec | int }}"
+                  continue_on_timeout: true
+          default:
+            - wait_for_trigger:
+                - platform: event
+                  event_type: mobile_app_notification_action
+                  event_data:
+                    action: "DW2_ACK_INTRUSION"
+              timeout:
+                seconds: "{{ repeat_interval_sec | int }}"
+              continue_on_timeout: true
+        - if:
+            - condition: template
+              value_template: "{{ wait.trigger is not none }}"
+          then:
+            - service: "{{ notify_service_name }}"
+              data:
+                message: "clear_notification"
+                data:
+                  tag: "dw2_intrusion_alert"
+            - stop: "Intrusion alert stopped (acknowledged or disarmed)."
